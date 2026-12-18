@@ -714,6 +714,10 @@ const I18N_EN = {
 "Safari와 Mac 앱에서 한글 검색어 입력 후 Enter가 바로 검색돼요": "Korean input now searches with one Enter in Safari and the Mac app",
 // DJ key/BPM
 "DJ용 키·BPM 태그: 기존 파일, GetSongBPM, Deezer에서 가져와 캠블롯·음악 표기·오픈 키로 넣어요": "Key and BPM tags for DJs, from your own files, GetSongBPM and Deezer, in Camelot, musical or Open Key notation",
+"보관함 전체 받기에 '새로 추가된 곡만 받기' 설정이 생겼어요. 이미 확인한 곡은 다시 확인하지 않아요": "Download whole library has a 'New songs only' setting: songs already checked aren't checked again",
+"보관함 목록을 네 배쯤 빨리 불러와요": "The library list loads about four times faster",
+"앨범·플레이리스트를 받으면 전체 곡 목록이 처음부터 보여요": "Albums and playlists show their whole track list from the start",
+"디스크가 여러 장인 앨범은 디스크별 폴더에 저장하고, 커버는 앨범 폴더에 하나만 둬요": "Multi-disc albums save into a folder per disc, with one cover in the album folder",
 "이미 받은 곡은 Apple에 묻지 않고 바로 건너뛰어요 (보관함 전체 3000곡도 몇 초)": "Songs you already have are skipped without asking Apple (a 3000-song library takes seconds)",
 "메타데이터 언어를 ko-KR로 두면 다른 나라 계정에서도 태그와 파일 이름이 한글로 저장돼요": "With the metadata language set to ko-KR, tags and file names are in Korean on any country's account",
 "대기열에 작업이 많을 때 wrapper 세션 거부로 실패하던 문제를 고쳤어요": "Fixed downloads failing with a rejected wrapper session when many are queued",
