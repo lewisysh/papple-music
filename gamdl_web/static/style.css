@@ -1505,3 +1505,15 @@ body.panel-open .content { padding-right: 380px; }
 .device-info:empty { display: none; }
 .device-info.warn { color: var(--orange, var(--red)); }
 .device-pick [hidden] { display: none; }
+
+/* Songs of an album or playlist the job hasn't reached yet */
+.tracklist li.waiting .t-title,
+.tracklist li.waiting .t-sub,
+.tracklist li.waiting .t-num { opacity: 0.45; }
+
+/* "New songs only" switch in the whole-library download sheet */
+.dl-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 14px; border-radius: 12px; background: var(--fill-2); cursor: pointer; }
+.dl-switch.hidden { display: none; }
+.dl-switch-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dl-switch-text b { font-size: 14px; font-weight: 500; }
+.dl-switch-text small { font-size: 12px; color: var(--label-2); }

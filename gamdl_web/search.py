@@ -32,6 +32,7 @@ THROTTLE_COOLDOWN = 5 * 60
 # on them (15 s timeout) finish instead of failing.
 CLIENT_GRACE = 60
 LIBRARY_SONG_LIMIT = 50_000
+LIBRARY_PAGES_AT_ONCE = 4
 
 
 class SearchError(Exception):
@@ -501,17 +502,41 @@ class SearchService:
     async def library_songs(self) -> list[dict[str, Any]]:
         """Every song in the library, by artist and album: the catalog song when it
         is linked to one, the library entry otherwise (the download looks it up again)."""
-        songs, offset = [], 0
-        while offset < LIBRARY_SONG_LIMIT:
-            page = await self._get(
+        async def get_page(offset: int) -> dict:
+            return await self._get(
                 "/v1/me/library/songs", {"include": "catalog", "limit": 100, "offset": offset}, missing_ok=True
             )
-            data = page.get("data", [])
-            for t in data:
+
+        first = await get_page(0)
+        pages = [first]
+        total = min((first.get("meta") or {}).get("total") or 0, LIBRARY_SONG_LIMIT)
+        if total > 100 and first.get("next"):
+            # The first page says how many there are: fetch the rest a few at a
+            # time (a page takes about 2 s, so 3000 songs took a minute in turn).
+            slots = asyncio.Semaphore(LIBRARY_PAGES_AT_ONCE)
+
+            async def paced(offset: int) -> dict:
+                async with slots:
+                    return await get_page(offset)
+
+            pages += await asyncio.gather(*(paced(offset) for offset in range(100, total, 100)))
+        else:
+            offset = len(first.get("data", []))
+            while pages[-1].get("next") and pages[-1].get("data") and offset < LIBRARY_SONG_LIMIT:
+                pages.append(await get_page(offset))
+                offset += len(pages[-1].get("data", []))
+
+        songs, listed = [], set()
+        for page in pages:
+            for t in page.get("data", []):
+                if t["id"] in listed:
+                    continue
+                listed.add(t["id"])
                 a = t.get("attributes") or {}
                 catalog = ((t.get("relationships") or {}).get("catalog") or {}).get("data") or []
                 c = (catalog[0].get("attributes") or {}) if catalog else {}
                 songs.append({
+                    "id": t["id"],
                     "url": c.get("url") or f"https://music.apple.com/library/songs/{t['id']}",
                     # Catalog art: an upload's art is a short-lived signed link.
                     "artwork": _artwork(c, 300) if (c.get("artwork") or {}).get("url") else None,
@@ -520,9 +545,6 @@ class SearchService:
                         a.get("discNumber") or 0, a.get("trackNumber") or 0,
                     ),
                 })
-            if not page.get("next") or not data:
-                break
-            offset += len(data)
         songs.sort(key=lambda s: s["order"])
         return songs
 

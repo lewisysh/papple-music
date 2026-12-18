@@ -26,7 +26,7 @@ from gamdl.interface import (
     GamdlInterfaceUrlParseError,
 )
 
-from . import convert, dj, importer, known, motion, wrapper
+from . import convert, dj, importer, known, library_seen, motion, wrapper
 from . import progress
 from .config import Settings, SettingsStore
 from .events import EventBus
@@ -147,6 +147,8 @@ class Job:
     url_index: int = 0
     collections: list[dict[str, Any]] = field(default_factory=list)
     tracks: dict[str, Track] = field(default_factory=dict)
+    # (link number, position in its album/playlist) -> key of the row listed for it.
+    listed: dict[tuple[int, int], str] = field(default_factory=dict)
     logs: deque = field(default_factory=lambda: deque(maxlen=1000))
     error: str | None = None
     # Title/artist/artwork to show before the job starts and gamdl reports them.
@@ -155,6 +157,9 @@ class Job:
     import_name: str | None = None
     # Each link's place in the pasted list (1-based), for %position%.
     positions: list[int] | None = None
+    # A whole-library download: each link's library song IDs, to remember which
+    # songs it has dealt with (library_seen.py).
+    library_ids: dict[str, list[str]] | None = None
 
     def counts(self) -> dict[str, int]:
         counts = {"total": len(self.tracks)}
@@ -202,6 +207,7 @@ class JobManager:
         self.motion = None  # MotionService, attached by the app
         self._dj: dict[str, dict] = {}  # per running job: reference folder index, lookups
         self.known = known.KnownFiles()
+        self.library_seen = library_seen.LibrarySeen()
 
     # ---- lifecycle -------------------------------------------------------
 
@@ -223,10 +229,14 @@ class JobManager:
     def submit(
         self, urls: list[str], overrides: dict[str, Any], preview: dict[str, Any] | None = None,
         import_name: str | None = None, positions: list[int] | None = None,
+        library_ids: dict[str, list[str]] | None = None,
     ) -> Job:
         if positions is not None and len(positions) != len(urls):
             positions = None
-        job = Job(urls=urls, overrides=overrides, preview=preview, import_name=import_name, positions=positions)
+        job = Job(
+            urls=urls, overrides=overrides, preview=preview, import_name=import_name, positions=positions,
+            library_ids=library_ids,
+        )
         self.jobs[job.id] = job
         self.queue.put_nowait(job.id)
         self._publish(job)
@@ -284,7 +294,9 @@ class JobManager:
 
     def retry(self, job_id: str) -> Job:
         job = self.jobs[job_id]
-        return self.submit(job.urls, job.overrides, job.preview, job.import_name, job.positions)
+        return self.submit(
+            job.urls, job.overrides, job.preview, job.import_name, job.positions, job.library_ids
+        )
 
     def append_log(self, job_id: str, entry: dict[str, Any]) -> None:
         job = self.jobs.get(job_id)
@@ -362,10 +374,12 @@ class JobManager:
             for url_index, url in enumerate(job.urls, 1):
                 job.url_index = url_index
                 if await self._skip_known_link(job, session, settings, url_index, url, ctx):
+                    self._note_library_song(job, url_index, url)
                     self._publish_now_and_then(job, ctx)
                     continue
                 self._publish(job)
                 await self._run_url(job, session, settings, url_index, url, ctx)
+                self._note_library_song(job, url_index, url)
             if ctx["skipped"]:
                 logger.info(f"이미 받은 {ctx['skipped']}곡은 Apple에 묻지 않고 바로 건너뛰었습니다")
             job.status = "done"
@@ -378,7 +392,7 @@ class JobManager:
         except asyncio.CancelledError:
             job.status = "cancelled"
             for track in job.tracks.values():
-                if track.status in {"preparing", "downloading"}:
+                if track.status in {"waiting", "preparing", "downloading"}:
                     track.status = "cancelled"
             logger.warning("작업이 취소되었습니다")
             raise
@@ -392,6 +406,13 @@ class JobManager:
             logger.error(job.error, exception=traceback.format_exc())
         finally:
             job.finished_at = time.time()
+            if job.library_ids:
+                self.library_seen.save()
+            for track in job.tracks.values():
+                if track.status == "waiting":
+                    # Listed, but the job ended (an error) before reaching it.
+                    track.status = "cancelled" if job.status == "cancelled" else "error"
+                    track.message = None if job.status == "cancelled" else "받지 못했습니다"
             self._remember_files(job)
             self.broker.cancel_job(job.id)
             ctx = self._dj.pop(job.id, None)
@@ -401,6 +422,24 @@ class JobManager:
                 await session.close()
             self._publish(job)
             current_job_id.reset(token)
+
+    def _note_library_song(self, job: Job, url_index: int, url: str) -> None:
+        """After a whole-library download handled a link: remember its songs as
+        dealt with (downloaded or skipped) or as failed this run."""
+        ids = (job.library_ids or {}).get(url)
+        if not ids:
+            return
+        prefix = f"{url_index}:"
+        statuses = []
+        # This link's rows are the last ones added.
+        for track in reversed(job.tracks.values()):
+            if not track.key.startswith(prefix):
+                break
+            statuses.append(track.status)
+        if statuses and all(s in {"done", "skipped"} for s in statuses):
+            self.library_seen.done(ids)
+        else:
+            self.library_seen.failed(ids)
 
     def _publish_now_and_then(self, job: Job, ctx: dict) -> None:
         now = time.monotonic()
@@ -510,6 +549,10 @@ class JobManager:
                             "url": url,
                         }
                     )
+                    # The link's own album or playlist (not an artist's albums,
+                    # whose positions would repeat): show every song right away.
+                    if media_type != "artists" and sum(c["url"] == url for c in job.collections) == 1:
+                        self._list_tracks(job, url_index, media)
                     self._publish(job)
 
                 track = None
@@ -752,7 +795,8 @@ class JobManager:
         if self.motion is None or (item.media.playlist_tags and settings.use_playlist_track_path):
             return
         albums = ((item.media.media_metadata or {}).get("relationships") or {}).get("albums", {}).get("data") or []
-        folder = os.path.dirname(item.final_path)
+        # The album's folder, where its Cover.jpg goes (above "Disc 1/" and the like).
+        folder = os.path.dirname(item.cover_path or item.final_path)
         if not albums or folder in done:
             return
         done.add(folder)
@@ -808,9 +852,40 @@ class JobManager:
             if item.playlist_file_path and settings.save_playlist:
                 convert.retarget_playlist(item.playlist_file_path, item.final_path, new_path)
 
+    def _list_tracks(self, job: Job, url_index: int, media) -> None:
+        """Every song of an album or playlist as a waiting row, from its listing,
+        instead of one row at a time as each is reached."""
+        entries = (((media.media_metadata or {}).get("relationships") or {}).get("tracks") or {}).get("data") or []
+        for position, entry in enumerate(entries):
+            attributes = entry.get("attributes") or {}
+            key = f"{url_index}:{entry.get('id')}"
+            if key in job.tracks:
+                continue
+            job.tracks[key] = Track(
+                key=key,
+                media_id=str(entry.get("id") or ""),
+                index=position + 1,
+                total=len(entries),
+                title=attributes.get("name") or str(entry.get("id") or ""),
+                artist=attributes.get("artistName"),
+                kind=entry.get("type"),
+                artwork=_artwork(attributes, 300),
+                isrc=attributes.get("isrc"),
+                status="waiting",
+            )
+            job.listed[(url_index, position)] = key
+
     def _upsert_track(self, job: Job, url_index: int, media, media_type, attributes) -> Track:
         key = f"{url_index}:{media.media_id}"
         track = job.tracks.get(key)
+        if track is None and media.index is not None:
+            # Its waiting row, found by position: a library song's ID changes
+            # to its catalog ID on the way.
+            track = job.tracks.get(job.listed.get((url_index, media.index), ""))
+            if track is not None:
+                track.media_id = media.media_id
+        if track is not None and track.status == "waiting":
+            track.status = "preparing"
         if track is None:
             track = Track(
                 key=key,

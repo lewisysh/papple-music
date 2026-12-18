@@ -217,6 +217,9 @@ class WebBaseDownloader(AppleMusicBaseDownloader):
         self.current_media = None
         # Playback cache files need no tags; StreamService turns this on.
         self.skip_tags = False
+        # Folders the track's own file template adds ("Disc 1/…"), set by
+        # get_final_path, so the cover goes in the album's folder.
+        self.file_depth = 0
 
     def _sanitize_string(self, dirty_string: str, file_ext: str | None = None) -> str:
         # macOS and most disks allow 255 bytes per name, and Korean takes 3 per
@@ -249,6 +252,12 @@ class WebBaseDownloader(AppleMusicBaseDownloader):
                 tags, playlist_tags, self.current_media, self.list_position, self.list_total
             )
             chosen = {attr: naming.expand(t, values) for attr, t in chosen.items()}
+        if tags.album:
+            multi = isinstance(tags.disc_total, int) and tags.disc_total > 1
+            file_attr = "multi_disc_file_template" if multi else "single_disc_file_template"
+        else:
+            file_attr = "no_album_file_template"
+        self.file_depth = (chosen.get(file_attr) or "").count("/")
         if chosen == templates:
             return super().get_final_path(tags, file_extension, playlist_tags)
 
@@ -517,6 +526,14 @@ class WebSongDownloader(AppleMusicSongDownloader):
             return await super().get_download_item(media)
         finally:
             self.base.current_media = None
+
+    def get_cover_path(self, final_path: str, file_extension: str) -> str:
+        # gamdl puts the cover next to the song, which with disc folders would
+        # be one per disc: put it in the album's folder instead.
+        folder = Path(final_path).parent
+        for _ in range(self.base.file_depth):
+            folder = folder.parent
+        return str(folder / ("Cover" + file_extension))
 
     async def fill_album(self, media) -> None:
         """Songs listed in an album or playlist come without their album: fetch

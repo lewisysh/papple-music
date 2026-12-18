@@ -845,15 +845,35 @@ async def download_library(request: Request, body: LibraryDownload):
         songs = await state.search.library_songs()
     except Exception as e:
         raise HTTPException(502, f"보관함을 불러오지 못했습니다: {e}")
-    urls = list(dict.fromkeys(s["url"] for s in songs))
-    if not urls:
+    # Two library entries can be the same catalog song: one link, both IDs.
+    library_ids: dict[str, list[str]] = {}
+    for s in songs:
+        library_ids.setdefault(s["url"], []).append(s["id"])
+    if not library_ids:
         raise HTTPException(404, "보관함에 곡이 없습니다")
+    # Songs in the library; a few can share one link.
+    total = len(songs)
+    seen = state.manager.library_seen
+    new_only = state.store.get().library_new_only
+    # Nothing recorded yet: this run checks everything and becomes the record.
+    first_run = new_only and not len(seen)
+    given_up = 0
+    if new_only and not first_run:
+        given_up = sum(seen.given_up(ids) > 0 for ids in library_ids.values())
+        library_ids = {u: ids for u, ids in library_ids.items() if not all(seen.settled(i) for i in ids)}
+        if not library_ids:
+            return {"count": 0, "total": total, "new_only": True, "first_run": False, "given_up": given_up}
+    urls = list(library_ids)
     # Album folders like the Music app, not one Songs folder of thousands.
     overrides["single_song_folder"] = False
-    artwork = next((s["artwork"] for s in songs if s["artwork"]), None)
-    preview = {"title": "보관함 전체", "artist": f"{len(urls)}곡", "artwork": artwork, "type": "library"}
-    job = state.manager.submit(urls, overrides, preview)
-    return {"count": len(urls), "job": job.public()}
+    artwork = next((s["artwork"] for s in songs if s["artwork"] and s["url"] in library_ids), None)
+    title = "보관함 새 곡" if new_only and not first_run else "보관함 전체"
+    preview = {"title": title, "artist": f"{len(urls)}곡", "artwork": artwork, "type": "library"}
+    job = state.manager.submit(urls, overrides, preview, library_ids=library_ids)
+    return {
+        "count": len(urls), "total": total, "new_only": new_only, "first_run": first_run,
+        "given_up": given_up, "job": job.public(),
+    }
 
 
 @app.post("/api/jobs/saved")

@@ -937,6 +937,7 @@ const sheet = {
   root: $("#dl-modal"), art: $("#dl-art"), title: $("#dl-title"), sub: $("#dl-sub"),
   source: $("#dl-source"), list: $("#dl-options"), note: $("#dl-note"), saveas: $("#dl-saveas"),
   ok: $("#dl-ok"), cancel: $("#dl-cancel"), item: null, options: [], seq: 0, extra: "",
+  newOnlyRow: $("#dl-newonly-row"), newOnly: $("#dl-newonly"),
 };
 
 const OUTPUT_NAMES = { flac: "FLAC", wav: "WAV", aiff: "AIFF", mp3: "MP3" };
@@ -1033,6 +1034,8 @@ async function openDownloadSheet(it) {
   sheet.title.textContent = it.name || "";
   sheet.sub.textContent = [it.artist, SEARCH_TITLES[it.type]].filter(Boolean).join(" · ");
   sheet.source.textContent = "";
+  sheet.newOnlyRow.classList.toggle("hidden", it.type !== "library");
+  sheet.newOnly.checked = Boolean(state.settings?.library_new_only);
   const fmt = state.settings?.output_format;
   sheet.saveas.textContent = fmt && fmt !== "original" ? `저장 형식: ${OUTPUT_NAMES[fmt]}` : "저장 형식: m4a";
   sheet.root.classList.remove("hidden");
@@ -1067,6 +1070,18 @@ function closeDownloadSheet() {
 }
 
 sheet.list.addEventListener("change", () => updateSheetNote(sheet.extra));
+sheet.newOnly.addEventListener("change", async () => {
+  const value = sheet.newOnly.checked;
+  try {
+    state.settings = await api("/api/settings", { method: "PUT", body: { library_new_only: value } });
+    // Keep the Settings page's own switch in step, so saving it later doesn't undo this.
+    const field = $("#set-library_new_only");
+    if (field) field.checked = value;
+  } catch (err) {
+    sheet.newOnly.checked = !value;
+    toast(err.message, "err");
+  }
+});
 sheet.list.addEventListener("dblclick", (e) => { if (e.target.closest("label")) sheet.ok.click(); });
 sheet.cancel.addEventListener("click", closeDownloadSheet);
 sheet.root.addEventListener("click", (e) => { if (e.target === sheet.root) closeDownloadSheet(); });
@@ -1092,7 +1107,11 @@ sheet.ok.addEventListener("click", async () => {
         method: "POST", body: { overrides: { use_wrapper: wrapperReady(), ...choice.overrides } },
       });
       store.set("lastFamily", choice.family);
-      toast(`보관함 ${r.count}곡을 대기열에 추가했습니다 · ${choice.overrides.format_label}`, "ok");
+      if (!r.count) toast(`새로 추가된 곡이 없습니다 (보관함 ${r.total}곡)`, "ok");
+      else if (r.first_run) toast(`보관함 ${r.count}곡을 대기열에 추가했습니다 · 처음 한 번은 전체를 확인합니다`, "ok");
+      else if (r.new_only) toast(`새로 추가된 ${r.count}곡을 대기열에 추가했습니다 · ${choice.overrides.format_label}`, "ok");
+      else toast(`보관함 ${r.count}곡을 대기열에 추가했습니다 · ${choice.overrides.format_label}`, "ok");
+      if (r.given_up) toast(`계속 실패한 ${r.given_up}곡은 뺐습니다. 이 설정을 끄고 받으면 다시 시도합니다`);
       closeDownloadSheet();
       return;
     }
@@ -3101,6 +3120,7 @@ function trackEnd(t) {
     case "skipped": return `<span class="skipped">${icon("minus")}</span>`;
     case "cancelled": return `<span class="cancelled">${icon("xcircle")}</span>`;
     case "downloading": return t.progress != null ? `<span class="t-pct">${Math.floor(t.progress * 100)}%</span>` : `<span class="spinner" title="다운로드 중"></span>`;
+    case "waiting": return "";
     default: return `<span class="spinner slow" title="준비 중"></span>`;
   }
 }
@@ -3120,7 +3140,7 @@ function renderTracks(job) {
     const sub = live ? stageText(t) : t.message || t.artist || "";
     const subCls = ["error", "skipped"].includes(t.status) && t.message ? ` ${t.status}` : "";
     return `
-      <li>
+      <li${t.status === "waiting" ? ' class="waiting"' : ""}>
         <span class="t-num">${t.total ? t.index : ""}</span>
         <div class="t-main">
           <div>
@@ -3792,6 +3812,7 @@ const SETTINGS_SCHEMA = [
   { title: "일반", fields: [
     { key: "language", label: "메타데이터 언어", type: "text", help: "en-US, ko-KR, ja-JP 등" },
     { key: "artist_auto_select", label: "아티스트 링크", type: "select", options: "artist_auto_select", empty: "매번 물어보기" },
+    { key: "library_new_only", label: "보관함 전체 받기: 새로 추가된 곡만", type: "bool", help: "이미 확인한 곡은 다시 확인하지 않고, 그 뒤 보관함에 추가된 곡만 받습니다. 끄면 전체를 다시 확인합니다" },
     { key: "log_level", label: "로그 수준", type: "select", options: "log_level" },
   ] },
   { title: "Wrapper", fields: [

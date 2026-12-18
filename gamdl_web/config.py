@@ -68,6 +68,11 @@ DJ_KEY_NOTATIONS = ["camelot", "musical", "open"]
 MP3_BITRATES = ["320k", "256k", "192k", "V0"]
 
 
+DISC_FOLDER_TEMPLATE = "Disc %discnumber%/%tracknumber% - %title%"
+# Earlier defaults for multi-disc albums: ours, and gamdl's in %variable% form.
+OLD_MULTI_DISC_TEMPLATES = {"%discnumber%-%tracknumber% - %title%", "%discnumber%-%tracknumber% %title%"}
+
+
 class Settings(BaseModel):
     # General
     output_path: str = Field(
@@ -145,7 +150,8 @@ class Settings(BaseModel):
     no_album_folder_template: str = naming.from_legacy(_downloader_defaults["no_album_folder_template"])
     playlist_folder_template: str = naming.from_legacy(_downloader_defaults["playlist_folder_template"])
     single_disc_file_template: str = "%tracknumber% - %title%"
-    multi_disc_file_template: str = "%discnumber%-%tracknumber% - %title%"
+    # A folder per disc: "Disc 1/01 - Title", "Disc 2/01 - Title".
+    multi_disc_file_template: str = DISC_FOLDER_TEMPLATE
     no_album_file_template: str = naming.from_legacy(_downloader_defaults["no_album_file_template"])
     playlist_file_template: str = naming.from_legacy(_downloader_defaults["playlist_file_template"])
     date_tag_template: str = _downloader_defaults["date_tag_template"]
@@ -157,6 +163,11 @@ class Settings(BaseModel):
     playlist_track_template: str = "%position% - %artist% - %title%"
     single_song_folder: bool = True
     single_song_template: str = "Songs/%artist% - %title%"
+    # "Download whole library" leaves out songs an earlier run already dealt
+    # with (library_seen.py), so it only handles songs added since.
+    library_new_only: bool = False
+    # One-time changes already made to saved settings (see _migrate).
+    applied_migrations: list[str] = []
     # Key/BPM tags for DJ software (see dj.py for where they come from).
     dj_tags: bool = False
     dj_key_notation: str = "camelot"
@@ -263,6 +274,18 @@ PATH_TEMPLATE_FIELDS = (
 
 
 def _migrate(known: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+    known = _migrate_templates(known, data)
+    done = list(known.get("applied_migrations") or [])
+    if "disc_folders" not in done:
+        # 1.3.9: discs get their own folders. Only the old default changes; a
+        # template someone wrote stays, and this runs once.
+        if known.get("multi_disc_file_template") in OLD_MULTI_DISC_TEMPLATES:
+            known["multi_disc_file_template"] = DISC_FOLDER_TEMPLATE
+        known["applied_migrations"] = done + ["disc_folders"]
+    return known
+
+
+def _migrate_templates(known: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
     """Settings saved before 1.3: playlist tracks had one path for folder and
     file, and templates used {fields}. Rewrite them with %variables% when every
     field has one, so Settings shows a single style."""
