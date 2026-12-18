@@ -18,10 +18,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/lewisysh/papple-music/releases/download/v1.3.8/Papple-Music-1.3.8-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download%20for%20macOS-v1.3.8%20%C2%B7%20Apple%20Silicon-fa2d48?style=for-the-badge"></a>
+  <a href="https://github.com/lewisysh/papple-music/releases/download/v1.3.9/Papple-Music-1.3.9-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download%20for%20macOS-v1.3.9%20%C2%B7%20Apple%20Silicon-fa2d48?style=for-the-badge"></a>
 </p>
 
-<h3 align="center"><a href="https://github.com/lewisysh/papple-music/releases/download/v1.3.8/Papple-Music-1.3.8-arm64.dmg">Papple-Music-1.3.8-arm64.dmg</a></h3>
+<h3 align="center"><a href="https://github.com/lewisysh/papple-music/releases/download/v1.3.9/Papple-Music-1.3.9-arm64.dmg">Papple-Music-1.3.9-arm64.dmg</a></h3>
 
 <p align="center">
   <b>Apple Silicon · macOS 12 or later</b> · <a href="#mac-app-easiest">install guide</a> · <a href="https://github.com/lewisysh/papple-music/releases">all releases</a>
@@ -42,7 +42,7 @@ Papple Music is a self-hosted web app that puts a polished, Apple Music–like i
 
 No terminal needed — Python, all libraries and ffmpeg are inside the app.
 
-1. Download **[Papple-Music-1.3.8-arm64.dmg](https://github.com/lewisysh/papple-music/releases/download/v1.3.8/Papple-Music-1.3.8-arm64.dmg)** (Apple Silicon Macs, macOS 12 or later). Older and newer versions are on the [**Releases**](https://github.com/lewisysh/papple-music/releases) page.
+1. Download **[Papple-Music-1.3.9-arm64.dmg](https://github.com/lewisysh/papple-music/releases/download/v1.3.9/Papple-Music-1.3.9-arm64.dmg)** (Apple Silicon Macs, macOS 12 or later). Older and newer versions are on the [**Releases**](https://github.com/lewisysh/papple-music/releases) page.
 2. Open it and drag **Papple Music** into **Applications**.
 3. Open **Papple Music**. It opens in its own window and sits in the Dock like any other app.
 
@@ -108,6 +108,7 @@ The app is built for the CPU of the Mac you build on (Apple Silicon or Intel).
 - **Every tag, plus extras** — label, UPC, Apple Music link, Apple ID, language and explicit flag.
 - **Covers, lyrics, playlists** — full-resolution artwork, synced lyrics (LRC), M3U8 playlists, motion covers (`Cover.mp4`).
 - **A real queue** — add many at once, watch per-track progress and logs live, skip what you already have.
+- **Your whole library in one go** — **Download whole library** in the sidebar files every library song by album. Turn on **New songs only** and later runs only fetch what you've added since, without checking the rest again.
 
 ### ▶️ Listen and watch
 - **Stream in the browser** — AAC 256 kbps or lossless (ALAC served as FLAC). The next song is prepared in advance.
@@ -269,6 +270,7 @@ Everything important in gamdl can be changed on the Settings page. The file is `
 | Cover | Format (jpg · png · raw), size (up to 10000), save as a file |
 | Lyrics | Save synced lyrics (LRC), embed in tags |
 | Tags | Choose exactly which tags are written (cover included) |
+| Library | **New songs only**: Download whole library leaves out songs an earlier run already downloaded or skipped |
 | Music videos | Max resolution, codec, container (`mp4` or `m4v`) |
 | DRM devices | Choose a PlayReady `.prd` or Widevine `.wvd` file in Finder; it is checked and copied into the app's data folder. Apple keys music videos above 1080p for hardware DRM only, so 4K needs a PlayReady SL3000 `.prd`. Without one, picking 4K downloads the video at 1080p |
 | Wrapper | Use by default, HTTP / decrypt addresses, container name |
